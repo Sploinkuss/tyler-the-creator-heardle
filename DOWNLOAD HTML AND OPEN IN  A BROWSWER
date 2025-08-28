@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tyler, The Creator Heardle</title>
+  <style>
+    :root{
+      --bg:#0b0b0c;
+      --card:#121214;
+      --ink:#e7e7ea;
+      --muted:#a1a1aa;
+      --accent:#6ee7b7;
+      --accent-2:#60a5fa;
+      --error:#ef4444;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Inter, "Helvetica Neue", Arial, "Apple Color Emoji", "Segoe UI Emoji";
+      background:linear-gradient(180deg,#0b0b0c, #111113 25%, #0b0b0c);
+      color:var(--ink);
+      display:flex;align-items:center;justify-content:center;
+      padding:24px;
+    }
+    .app{
+      width:100%;
+      max-width:900px;
+      background:var(--card);
+      border:1px solid #1e1e22;
+      border-radius:20px;
+      box-shadow:0 10px 30px rgba(0,0,0,.4);
+      padding:24px;
+    }
+    header{display:flex;align-items:center;gap:12px;justify-content:space-between;margin-bottom:12px}
+    h1{font-size:clamp(18px,3vw,26px);margin:0;font-weight:800;letter-spacing:.4px}
+    .sub{color:var(--muted);font-size:14px}
+    .controls{display:grid;grid-template-columns:1fr;gap:12px;margin:16px 0}
+    .rows{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+    .chip{padding:10px 12px;border-radius:12px;background:#0e0e10;border:1px solid #1e1e22;color:var(--muted);text-align:center;font-size:12px}
+    .btn{appearance:none;border:1px solid #24242a;background:#0f0f12;color:var(--ink);padding:12px 16px;border-radius:14px;font-weight:700;cursor:pointer}
+    .btn:hover{border-color:#2d2d35}
+    .btn.primary{background:linear-gradient(180deg,#1b1b1f,#151518);border-color:#2d2d35}
+    .btn.play{border:1px solid #2f3742;background:linear-gradient(180deg,#12202a,#0d141a)}
+    .btn.skip{border:1px dashed #2d2d35}
+    .grid{display:grid;grid-template-columns:1fr 160px 120px;gap:10px}
+    .input{position:relative}
+    input[type="text"]{
+      width:100%;padding:14px 14px;border-radius:14px;border:1px solid #24242a;background:#0f0f12;color:var(--ink);font-size:16px
+    }
+    .drop{position:absolute;left:0;right:0;top:calc(100% + 6px);background:#0c0c0f;border:1px solid #23232a;border-radius:14px;overflow:hidden;max-height:260px;overflow-y:auto;display:none;z-index:5}
+    .drop button{display:block;width:100%;text-align:left;background:transparent;color:var(--ink);border:0;padding:12px 14px;cursor:pointer}
+    .drop button:hover{background:#13131a}
+    .attempts{display:grid;gap:10px;margin-top:10px}
+    .attempt{display:flex;align-items:center;gap:10px;background:#0e0e11;border:1px solid #1e1e22;border-radius:14px;padding:10px}
+    .pill{font-size:12px;color:#111;background:var(--accent);padding:6px 8px;border-radius:999px;min-width:44px;text-align:center;font-weight:800}
+    .miss{background:#2a1718;border-color:#472024}
+    .win{background:#0f1e17;border-color:#243c2f}
+    .answer{display:flex;gap:14px;align-items:center;margin-top:14px;padding:12px;border:1px solid #1e1e22;border-radius:16px}
+    .answer img{width:72px;height:72px;border-radius:12px;object-fit:cover}
+    a{color:var(--accent-2);text-decoration:none}
+    .tiny{font-size:12px;color:var(--muted)}
+    .hidden{display:none}
+  </style>
+</head>
+<body>
+  <div class="app" id="app">
+    <header>
+      <div>
+        <h1>Tyler, The Creator heardle</h1>
+        <div class="sub">Guess the song using tiny preview snippets. (Pulls 30s previews from apple music itunes api)</div>
+      </div>
+      <div class="rows" aria-hidden="true">
+        <div class="chip">1s</div>
+        <div class="chip">2s</div>
+        <div class="chip">4s</div>
+        <div class="chip">7s</div>
+        <div class="chip">11s</div>
+        <div class="chip">16s</div>
+      </div>
+    </header>
+
+    <div class="controls">
+      <div class="grid">
+        <div class="input">
+          <input id="guess" type="text" placeholder="Type your guess" autocomplete="off" />
+          <div id="drop" class="drop"></div>
+        </div>
+        <button id="play" class="btn play" title="Play Snippet">▶ play</button>
+        <button id="submit" class="btn primary" title="submit guess">submit</button>
+      </div>
+      <div class="grid">
+        <div class="tiny">Tip: You can click play again to hear a longer snippet after a wrong guess or a skip</div>
+        <button id="skip" class="btn skip">skip</button>
+        <button id="restart" class="btn" title="New round">New round</button>
+      </div>
+    </div>
+
+    <div id="attempts" class="attempts"></div>
+
+    <div id="reveal" class="answer hidden">
+      <img id="art" alt="cover" />
+      <div>
+        <div id="title" style="font-weight:800"></div>
+        <div id="artist" class="tiny"></div>
+        <div class="tiny">listen on <a id="apple" target="_blank" rel="noopener">apple music</a></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STEPS = [1,2,4,7,11,16];
+    const MAX_TRIES = STEPS.length;
+
+    const state = {
+      tracks: [], // {title, artist, preview, art, url}
+      answer: null,
+      audio: null,
+      tryIndex: 0,
+      usedTitles: new Set(),
+    };
+
+    function normTitle(s){
+      return s.toLowerCase()
+        .replace(/\([^)]*\)/g, '') // remove (feat...) etc
+        .replace(/\[[^\]]*\]/g, '')
+        .replace(/[-–—]/g, ' ')
+        .replace(/[^a-z0-9\s]/g,'')
+        .replace(/\s+/g,' ')
+        .trim();
+    }
+
+    async function fetchTylerTracks(){
+      const url = 'https://itunes.apple.com/search?term=tyler%20the%20creator&entity=song&limit=200';
+      const r = await fetch(url);
+      const j = await r.json();
+      const seen = new Set();
+      const out = [];
+      for(const t of j.results){
+        if(!t.previewUrl) continue;
+        const artist = (t.artistName||'').toLowerCase();
+        if(!artist.includes('tyler, the creator') && !artist.includes('Tyler, The Creator')) continue; // keep only tyler
+        const title = t.trackName?.trim();
+        if(!title) continue;
+        const key = normTitle(title);
+        if(seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          title: title,
+          artist: t.artistName,
+          preview: t.previewUrl,
+          art: t.artworkUrl100?.replace('100x100bb.jpg','300x300bb.jpg') || t.artworkUrl100,
+          url: t.trackViewUrl || t.collectionViewUrl || 'https://music.apple.com',
+        });
+      }
+      // lightly filter to avoid obvious features where tyler is only a feature
+      const filtered = out.filter(x => !/remix/i.test(x.title) || /tyler/i.test(x.title));
+      return filtered;
+    }
+
+    function chooseAnswer(){
+      if(state.tracks.length === 0) throw new Error('no tracks');
+      state.answer = state.tracks[Math.floor(Math.random()*state.tracks.length)];
+      state.audio = new Audio(state.answer.preview);
+      state.tryIndex = 0;
+      state.usedTitles.clear();
+      document.getElementById('attempts').innerHTML = '';
+      document.getElementById('reveal').classList.add('hidden');
+      document.getElementById('guess').value='';
+    }
+
+    function addAttemptRow(text, ok){
+      const wrap = document.createElement('div');
+      wrap.className = 'attempt ' + (ok===true?'win': ok===false?'miss':'');
+      const pill = document.createElement('div');
+      pill.className = 'pill';
+      pill.textContent = (STEPS[state.tryIndex-1]||0) + 's';
+      const span = document.createElement('div');
+      span.textContent = text;
+      wrap.appendChild(pill);wrap.appendChild(span);
+      document.getElementById('attempts').appendChild(wrap);
+    }
+
+    function reveal(win){
+      const r = document.getElementById('reveal');
+      r.classList.remove('hidden');
+      document.getElementById('art').src = state.answer.art;
+      document.getElementById('title').textContent = state.answer.title;
+      document.getElementById('artist').textContent = state.answer.artist;
+      const a = document.getElementById('apple');
+      a.href = state.answer.url;
+      if(win){
+        addAttemptRow('correct', true);
+      } else {
+        addAttemptRow('out of tries', false);
+      }
+    }
+
+    async function playSnippet(){
+      if(!state.audio){ return; }
+      try{
+        state.audio.pause();
+        state.audio.currentTime = 0;
+      }catch(e){}
+      const secs = STEPS[state.tryIndex] ?? STEPS[STEPS.length-1];
+      await state.audio.play();
+      setTimeout(()=>{ try{ state.audio.pause(); }catch(e){} }, Math.max(200, secs*1000));
+    }
+
+    function submitGuess(){
+      const input = document.getElementById('guess');
+      const gRaw = input.value.trim();
+      if(!gRaw) return;
+      const g = normTitle(gRaw);
+      if(state.usedTitles.has(g)){
+        input.value='';
+        return;
+      }
+      state.usedTitles.add(g);
+      const target = normTitle(state.answer.title);
+      const ok = target === g || target.includes(g) || g.includes(target);
+      state.tryIndex++;
+      addAttemptRow(gRaw, ok);
+      if(ok){
+        reveal(true);
+      } else if(state.tryIndex >= MAX_TRIES){
+        reveal(false);
+      }
+      input.value='';
+      hideDrop();
+    }
+
+    // autocomplete
+    const guessEl = document.getElementById('guess');
+    const dropEl = document.getElementById('drop');
+    function hideDrop(){ dropEl.style.display='none'; dropEl.innerHTML=''; }
+    function showDrop(items){
+      dropEl.innerHTML='';
+      items.slice(0,8).forEach(it=>{
+        const b=document.createElement('button');
+        b.textContent = it.title;
+        b.addEventListener('click',()=>{ guessEl.value = it.title; hideDrop(); });
+        dropEl.appendChild(b);
+      });
+      dropEl.style.display = items.length? 'block':'none';
+    }
+
+    guessEl.addEventListener('input', (e)=>{
+      const q = e.target.value.toLowerCase().trim();
+      if(!q){ hideDrop(); return; }
+      const res = state.tracks.filter(t => t.title.toLowerCase().includes(q));
+      showDrop(res);
+    });
+    guessEl.addEventListener('focus', ()=>{
+      if(guessEl.value.trim()){
+        const q = guessEl.value.toLowerCase().trim();
+        const res = state.tracks.filter(t => t.title.toLowerCase().includes(q));
+        showDrop(res);
+      }
+    });
+    document.addEventListener('click', (e)=>{
+      if(!dropEl.contains(e.target) && e.target!==guessEl){ hideDrop(); }
+    });
+
+    // buttons
+    document.getElementById('play').addEventListener('click', playSnippet);
+    document.getElementById('submit').addEventListener('click', submitGuess);
+    document.getElementById('skip').addEventListener('click', ()=>{
+      if(state.tryIndex < MAX_TRIES){ state.tryIndex++; addAttemptRow('[skipped]', false);} 
+      if(state.tryIndex >= MAX_TRIES){ reveal(false); }
+    });
+    document.getElementById('restart').addEventListener('click', ()=>{ chooseAnswer(); });
+
+    // init
+    (async function init(){
+      try{
+        state.tracks = await fetchTylerTracks();
+        if(state.tracks.length === 0) throw new Error('no previews found');
+        chooseAnswer();
+      }catch(err){
+        console.error(err);
+        alert('could not load songs right now. try refreshing in a bit');
+      }
+    })();
+  </script>
+</body>
+</html>
